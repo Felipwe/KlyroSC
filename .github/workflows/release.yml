@@ -1,6 +1,7 @@
 name: Release
 # Builds the installers into a draft release, so nothing is public until you publish it.
 on:
+  workflow_dispatch:
   push:
     tags: ['v*']
 permissions:
@@ -30,6 +31,8 @@ jobs:
         with:
           projectPath: desktop
           tauriScript: npx -y @tauri-apps/cli@2
-          tagName: ${{ github.ref_name }}
-          releaseName: XmrSC ${{ github.ref_name }}
+          # The version in desktop/tauri.conf.json; the tag is created on publish.
+          tagName: v__VERSION__
+          releaseName: XmrSC v__VERSION__
+          releaseCommitish: ${{ github.sha }}
           releaseDraft: true
