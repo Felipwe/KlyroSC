@@ -1,16 +1,8 @@
-# dependencies
 node_modules/
-
-# build output
-out/
 dist/
-*.tsbuildinfo
-build/AssemblyInfo.g.cs
-
-# runtime artifacts
+target/
+desktop/gen/
 *.log
+.env
 .DS_Store
 Thumbs.db
-
-# local user data / secrets
-.env
