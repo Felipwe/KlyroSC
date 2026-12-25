@@ -36,3 +36,6 @@ jobs:
           releaseName: XmrSC v__VERSION__
           releaseCommitish: ${{ github.sha }}
           releaseDraft: true
+          includeUpdaterJson: false
+          # A portable .exe next to the installer: the app is a single file.
+          uploadPlainBinary: ${{ runner.os == 'Windows' }}

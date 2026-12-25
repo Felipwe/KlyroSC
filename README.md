@@ -9,6 +9,15 @@
 
 O XmrSC é a reescrita completa do KlyroSC: saiu o Electron, entrou Rust. Um único binário serve o app na web e dentro do aplicativo de desktop.
 
+## Baixar
+
+Na [última versão](https://github.com/Felipwe/KlyroSC/releases/latest):
+
+- **Windows:** o `.exe` sem `setup` no nome é portátil, só abrir e usar. O `-setup.exe` instala com atalho.
+- **macOS (Apple Silicon):** `.dmg`. **Linux:** `.AppImage` ou `.deb`.
+
+Os arquivos não têm assinatura digital, então o Windows e o macOS mostram um aviso na primeira abertura. Prefere não baixar nada? [Use no navegador](https://xmrsc-production.up.railway.app).
+
 ## O que faz
 
 - **Uma busca para tudo.** SoundCloud e YouTube Music juntos; cole links de músicas, álbuns e playlists do Spotify.
