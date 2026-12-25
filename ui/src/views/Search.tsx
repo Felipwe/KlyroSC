@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createResource, createSignal } from 'solid-js'
+import { For, Show, createEffect, createResource, createSignal, untrack } from 'solid-js'
 import { ArtistCard, CollectionCard, Empty, Loaded, Shelf } from '../components/parts'
 import { TrackList } from '../components/TrackList'
 import { api } from '../lib/api'
@@ -27,7 +27,8 @@ export function Search(props: { spotify: boolean }) {
   )
   createEffect(() => {
     const found = results.state === 'ready' ? results() : null
-    if (found && 'link' in found && found.tracks[0]) playTracks(found.tracks)
+    // Untracked: the player reads its own state, and this must run once per link.
+    if (found && 'link' in found && found.tracks[0]) untrack(() => playTracks(found.tracks))
   })
 
   return (
