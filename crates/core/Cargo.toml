@@ -1,0 +1,18 @@
+[package]
+name = "xmrsc-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+futures = "0.3"
+moka = { version = "0.12", features = ["future"] }
+regex = "1"
+reqwest = { version = "0.13", features = ["json", "query", "form", "gzip", "brotli"] }
+thiserror = "2"
+unicode-normalization = "0.1"
+url = "2"

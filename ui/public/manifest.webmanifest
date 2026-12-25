@@ -1,0 +1,9 @@
+{
+  "name": "XmrSC",
+  "short_name": "XmrSC",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#15181b",
+  "theme_color": "#15181b",
+  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}

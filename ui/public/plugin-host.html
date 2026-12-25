@@ -1,0 +1,50 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>plugin</title>
+<script>
+  // Runs one third-party plugin. The server sends this page with a policy that gives it
+  // no network and no origin: everything else goes through the messages below.
+  const listeners = {}
+  const pending = new Map()
+  let serial = 0
+  const post = (message) => parent.postMessage(message, '*')
+  const call = (method, ...args) =>
+    new Promise((resolve, reject) => {
+      const id = ++serial
+      pending.set(id, { resolve, reject })
+      post({ t: 'call', id, method, args })
+    })
+  const guard = (run) => {
+    try {
+      const result = run()
+      if (result && result.catch) result.catch((error) => post({ t: 'error', error: String(error) }))
+    } catch (error) {
+      post({ t: 'error', error: String(error) })
+    }
+  }
+  const xmr = {
+    on: (event, listener) => void (listeners[event] ||= []).push(listener),
+    log: (...args) => post({ t: 'log', text: args.map(String).join(' ') }),
+    toast: (text) => call('toast', text),
+    notify: (title, body) => call('notify', title, body),
+    fetch: (url, init) => call('fetch', url, init),
+    storage: { get: () => call('storage.get'), set: (value) => call('storage.set', value) },
+    player: Object.fromEntries(
+      ['state', 'play', 'pause', 'next', 'previous', 'seek', 'enqueue'].map((name) => [
+        name,
+        (...args) => call('player.' + name, ...args)
+      ])
+    )
+  }
+  addEventListener('message', ({ source, data }) => {
+    if (source !== parent) return
+    if (data.t === 'run') guard(() => new Function('xmr', '"use strict";' + data.code)(xmr))
+    if (data.t === 'event') for (const listener of listeners[data.name] || []) guard(() => listener(data.value))
+    if (data.t === 'reply') {
+      const waiting = pending.get(data.id)
+      pending.delete(data.id)
+      if (waiting) data.error ? waiting.reject(new Error(data.error)) : waiting.resolve(data.value)
+    }
+  })
+  post({ t: 'ready' })
+</script>
