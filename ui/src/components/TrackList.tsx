@@ -1,4 +1,4 @@
-import { For, Show } from 'solid-js'
+import { For, Show, createSignal, onCleanup } from 'solid-js'
 import { Heart, MoreHorizontal, Play } from 'lucide-solid'
 import { sourceName, t } from '../lib/i18n'
 import type { Track } from '../lib/types'
@@ -72,24 +72,39 @@ export function TrackRow(props: {
   )
 }
 
+/** Rows added at a time: a library with thousands of songs would take seconds to draw at once. */
+const PAGE = 100
+
 export function TrackList(props: {
   tracks: readonly Track[]
   ranked?: boolean
   extra?: (track: Track, index: number) => MenuAction[]
 }) {
+  const [shown, setShown] = createSignal(PAGE)
+  const grow = (end: HTMLElement) => {
+    const observer = new IntersectionObserver(([entry]) => entry?.isIntersecting && setShown((n) => n + PAGE), { rootMargin: '800px' })
+    observer.observe(end)
+    onCleanup(() => observer.disconnect())
+  }
   return (
-    <ul class="tracks" classList={{ ranked: props.ranked }}>
-      <For each={props.tracks}>
-        {(track, index) => (
-          <TrackRow
-            track={track}
-            rank={props.ranked ? index() + 1 : undefined}
-            extra={props.extra?.(track, index())}
-            onPlay={() => playTracks(props.tracks, index())}
-          />
-        )}
-      </For>
-    </ul>
+    <>
+      <ul class="tracks" classList={{ ranked: props.ranked }}>
+        <For each={props.tracks.slice(0, shown())}>
+          {(track, index) => (
+            <TrackRow
+              track={track}
+              rank={props.ranked ? index() + 1 : undefined}
+              extra={props.extra?.(track, index())}
+              onPlay={() => playTracks(props.tracks, index())}
+            />
+          )}
+        </For>
+      </ul>
+      {/* Keyed by the count: an observer only speaks when something changes. */}
+      <Show when={props.tracks.length > shown() && shown()} keyed>
+        <div ref={grow} />
+      </Show>
+    </>
   )
 }
 

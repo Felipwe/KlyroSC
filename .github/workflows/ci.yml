@@ -20,3 +20,23 @@ jobs:
         working-directory: ui
       - run: cargo clippy --all-targets --locked -- -D warnings
       - run: cargo test --locked
+  desktop:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop
+      - run: npm ci
+        working-directory: ui
+      - run: npm run build
+        working-directory: ui
+      - run: cargo clippy --all-targets --locked -- -D warnings
+        working-directory: desktop
+      - run: cargo test --locked
+        working-directory: desktop

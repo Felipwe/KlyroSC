@@ -28,9 +28,18 @@ const id = encodeURIComponent
 
 export interface ServerConfig {
   version: string
+  /** Changes with every deploy of the interface. */
+  build: string
   desktop: boolean
+  /** Where rooms are opened, when not here. */
+  jamServer: string | null
   spotifySearch: boolean
 }
+
+export type UpdateStatus =
+  | { state: 'current' | 'failed' }
+  | { state: 'ready'; version: string }
+  | { state: 'manual'; version: string; url: string }
 
 export const api = {
   config: () => request<ServerConfig>('config'),
@@ -44,5 +53,7 @@ export const api = {
     post<Playback>('play', { track, allowMatch, exclude }, signal),
   related: (track: Track) => post<Track[]>('related', track),
   lyrics: (track: Track) => post<Lyrics>('lyrics', track),
+  update: () => post<UpdateStatus>('desktop/update', {}),
+  restart: () => post<unknown>('desktop/restart', {}).catch(() => {}),
   presence: (value: unknown) => post<unknown>('desktop/presence', value)
 }

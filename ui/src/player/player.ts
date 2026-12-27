@@ -72,6 +72,10 @@ let request: AbortController | null = null
 let prepared: { id: string; at: number; playback: Playback } | null = null
 let preparing = ''
 let lastProgress = 0
+/** When the stream in use was resolved. */
+let loadedAt = 0
+/** The browser is holding the sound back until the listener clicks. */
+let held = false
 
 /** Hooks filled by the Jam, so the player does not depend on it. */
 export const room = {
@@ -79,7 +83,9 @@ export const room = {
   allowed: () => true,
   /** False when somebody else moves the queue forward. */
   leads: () => true,
-  changed: () => {}
+  changed: () => {},
+  /** Goes to where everybody is now. */
+  catchUp: () => {}
 }
 
 const matching = () => settings.plugins['play-anything']?.on ?? true
@@ -107,7 +113,10 @@ const output = createOutput({
     }
   },
   playing(playing) {
-    if (playing) skips = 0
+    if (playing) {
+      skips = 0
+      held = false
+    }
     if (state.playing === playing) return
     setState('playing', playing)
     emit('state', { playing })
@@ -121,15 +130,25 @@ const output = createOutput({
   failed: () => void retry(),
   refused() {
     batch(() => (setState('playing', false), setState('loading', false)))
-    toast(t('needsClick'), { label: t('play'), run: () => output.play() })
+    held = true
+    toast(t('needsClick'), { label: t('play'), run: release }, true)
   }
 })
 output.volume(saved.volume)
+
+/** Starts what the browser refused to start. Not an action on the room: everybody else is already listening. */
+function release() {
+  if (!held) return
+  held = false
+  output.play()
+  room.catchUp()
+}
 
 async function begin(at = 0, play = true) {
   const track = unwrap(state).queue.tracks[state.queue.index]
   if (!track) return
   request?.abort()
+  held = false
   const mine = (request = new AbortController())
   batch(() => {
     setState({ loading: play, playback: null })
@@ -142,6 +161,7 @@ async function begin(at = 0, play = true) {
     const playback = ready ?? (await api.play(track, matching(), excluded, mine.signal))
     if (mine.signal.aborted) return
     setState('playback', playback)
+    loadedAt = Date.now()
     // Playlist rows from Spotify come without covers.
     if (!track.artwork && playback.via.artwork) {
       setState('queue', 'tracks', state.queue.index, 'artwork', playback.via.artwork)
@@ -165,6 +185,8 @@ async function retry() {
   const track = current()
   const failed = state.playback?.via.id
   if (!track) return
+  // Paused for a while: the address expired, the version is fine.
+  if (failed && Date.now() - loadedAt > PREPARED_LIFE) return void (await begin(position()))
   if (!failed || excluded.length >= MAX_ATTEMPTS || excluded.includes(failed)) return giveUp(track)
   excluded = [...excluded, failed]
   await begin(position())
@@ -212,7 +234,12 @@ function act(run: () => void) {
 export const beforeEnd: { fill: (() => Promise<void>) | null } = { fill: null }
 
 async function advance(auto: boolean) {
-  if (q.nextIndex(state.queue, auto) === null) await beforeEnd.fill?.().catch(() => {})
+  if (q.nextIndex(state.queue, auto) === null) {
+    const last = current()?.id
+    await beforeEnd.fill?.().catch(() => {})
+    // Another song was chosen while the radio was looking for more.
+    if (current()?.id !== last) return
+  }
   const index = q.nextIndex(state.queue, auto)
   if (index === null) {
     output.pause()
@@ -231,17 +258,24 @@ export const playTracks = (tracks: readonly Track[], index = 0) =>
     select(state.queue.index)
   })
 
-export const toggle = () =>
+export const toggle = () => {
+  if (held) return release()
   act(() => {
     if (!current()) return
-    if (!state.playback) void begin(position())
-    else if (state.playing) output.pause()
-    else output.play()
-    // Reflected at once so a room hears the intent, not the later event.
-    if (state.playback) setState('playing', !state.playing), emit('state', { playing: state.playing })
+    if (state.playing || state.loading) {
+      request?.abort()
+      output.pause()
+      setState({ playing: false, loading: false })
+    } else if (state.playback) {
+      output.play()
+      // Reflected at once so a room hears the intent, not the later event.
+      setState('playing', true)
+    } else return void begin(position())
+    emit('state', { playing: state.playing })
   })
-export const pause = () => void (state.playing && toggle())
-export const resume = () => void (state.playing || toggle())
+}
+export const pause = () => void ((state.playing || state.loading) && toggle())
+export const resume = () => void (state.playing || state.loading || toggle())
 export const next = () => (room.allowed() ? void advance(false) : toast(t('hostOnly')))
 export const previous = () =>
   act(() => {
@@ -304,7 +338,7 @@ export function follow(remote: RemoteState) {
   const same = current()?.id === remote.track.id
   setState('queue', { tracks: [remote.track, ...remote.queue], index: 0, shuffle: false, original: null })
   if (!same) return select(0, remote.position, remote.playing)
-  if (state.loading && remote.playing) return
+  if ((state.loading || held) && remote.playing) return
   if (Math.abs(position() - remote.position) > 2) seekTo(remote.position)
   if (remote.playing === state.playing) return
   if (!remote.playing) output.pause()

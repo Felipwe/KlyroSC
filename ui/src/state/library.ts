@@ -1,4 +1,4 @@
-import { createEffect, createRoot } from 'solid-js'
+import { createEffect, createMemo, createRoot } from 'solid-js'
 import { createStore, produce, reconcile, unwrap } from 'solid-js/store'
 import { on } from '../lib/bus'
 import { loadLarge, saveLarge } from '../lib/storage'
@@ -33,7 +33,9 @@ export async function startLibrary() {
   })
 }
 
-export const isLiked = (id: string) => library.liked.some((track) => track.id === id)
+// A set, because every visible row asks.
+const likedIds = createRoot(() => createMemo(() => new Set(library.liked.map((track) => track.id))))
+export const isLiked = (id: string) => likedIds().has(id)
 
 export function toggleLike(track: Track) {
   const plain = { ...unwrap(track) }

@@ -2,7 +2,7 @@ use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 
 use axum::extract::{ConnectInfo, DefaultBodyLimit, Path, Query, Request, State, WebSocketUpgrade};
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::{HeaderMap, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -11,7 +11,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use xmrsc_core::model::{Artist, Collection, Lyrics, Opened, Playback, SearchResults, Section, Source, Track};
 
-use crate::{AppState, jam};
+use crate::{AppState, assets, jam};
 
 type App = State<Arc<AppState>>;
 type Reply<T> = Result<Json<T>, Failure>;
@@ -70,11 +70,6 @@ fn client_ip(state: &AppState, headers: &HeaderMap, peer: SocketAddr) -> IpAddr 
 }
 
 async fn rate_limit(State(state): App, ConnectInfo(peer): ConnectInfo<SocketAddr>, request: Request, next: Next) -> Response {
-    // A web page could point its own domain at the desktop app: only loopback names are served.
-    let local = |host: &str| host.starts_with("127.0.0.1:") || host.starts_with("localhost:");
-    if state.desktop && !request.headers().get("host").and_then(|host| host.to_str().ok()).is_some_and(local) {
-        return StatusCode::FORBIDDEN.into_response();
-    }
     if !state.desktop && !state.limiter.allow(client_ip(&state, request.headers(), peer)) {
         return (StatusCode::TOO_MANY_REQUESTS, Json(json!({ "error": "rate_limited" }))).into_response();
     }
@@ -84,7 +79,9 @@ async fn rate_limit(State(state): App, ConnectInfo(peer): ConnectInfo<SocketAddr
 async fn config(State(state): App) -> Json<Value> {
     Json(json!({
         "version": env!("CARGO_PKG_VERSION"),
+        "build": assets::build(),
         "desktop": state.desktop,
+        "jamServer": state.jam_server,
         "spotifySearch": state.engine.spotify_search(),
     }))
 }
@@ -148,9 +145,11 @@ async fn lyrics(State(state): App, Json(track): Json<Track>) -> Reply<Lyrics> {
 }
 
 async fn create_jam(State(state): App) -> Response {
+    // The desktop app opens its rooms on the public server, which is another origin.
+    let open = [(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")];
     match state.jams.create() {
-        Some(code) => Json(json!({ "code": code })).into_response(),
-        None => (StatusCode::SERVICE_UNAVAILABLE, Json(json!({ "error": "full" }))).into_response(),
+        Some(code) => (open, Json(json!({ "code": code }))).into_response(),
+        None => (StatusCode::SERVICE_UNAVAILABLE, open, Json(json!({ "error": "full" }))).into_response(),
     }
 }
 

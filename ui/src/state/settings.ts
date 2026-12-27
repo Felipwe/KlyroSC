@@ -36,8 +36,10 @@ export interface Settings {
   eqOn: boolean
   eq: number[]
   jamName: string
-  /** Desktop only: which server hosts the rooms. */
+  /** Desktop only: another server for the rooms, for who runs their own. */
   jamServer: string
+  /** Desktop only. */
+  autoUpdate: boolean
   plugins: Record<string, { on: boolean; config: Record<string, unknown> }>
   external: { code: string }[]
 }
@@ -66,6 +68,7 @@ function defaults(): Settings {
     eq: FLAT,
     jamName: '',
     jamServer: '',
+    autoUpdate: true,
     plugins: {},
     external: []
   }

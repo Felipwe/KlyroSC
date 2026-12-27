@@ -6,6 +6,15 @@ use rust_embed::{EmbeddedFile, RustEmbed};
 #[folder = "../../ui/dist"]
 struct Ui;
 
+fn digest(file: &EmbeddedFile) -> String {
+    file.metadata.sha256_hash()[..8].iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// Changes whenever the interface does, so open pages know they are old.
+pub fn build() -> String {
+    Ui::get("index.html").map(|file| digest(&file)).unwrap_or_default()
+}
+
 pub async fn serve(uri: Uri, headers: HeaderMap) -> Response {
     let path = uri.path().trim_start_matches('/');
     if path.starts_with("api/") {
@@ -23,8 +32,7 @@ pub async fn serve(uri: Uri, headers: HeaderMap) -> Response {
 }
 
 fn respond(path: &str, file: EmbeddedFile, headers: &HeaderMap) -> Response {
-    let hash: String = file.metadata.sha256_hash()[..8].iter().map(|byte| format!("{byte:02x}")).collect();
-    let etag = format!("\"{hash}\"");
+    let etag = format!("\"{}\"", digest(&file));
     let cache = if path.starts_with("assets/") { "public, max-age=31536000, immutable" } else { "no-cache" };
     let base = [(header::ETAG, etag.clone()), (header::CACHE_CONTROL, cache.to_owned())];
     if headers.get(header::IF_NONE_MATCH).is_some_and(|seen| seen.as_bytes() == etag.as_bytes()) {

@@ -341,7 +341,12 @@ impl Engine {
             }
         }
         if allow_match || matches!(source, Source::Spotify | Source::Catalog) {
-            let options = self.candidates(&wanted).await;
+            let mut options = self.candidates(&wanted).await;
+            // The embed refused one: it probably refuses the next too (region, label), so
+            // the other source goes first.
+            if exclude.iter().any(|id| id.starts_with("yt:")) {
+                options.sort_by_key(|option| option.source == Source::Youtube);
+            }
             for option in options.into_iter().filter(|t| t.id != track.id && !exclude.contains(&t.id)).take(6) {
                 let Some((source, raw)) = split_id(&option.id) else { continue };
                 let stream = if source == Source::Youtube {

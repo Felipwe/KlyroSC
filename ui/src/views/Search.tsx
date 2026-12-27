@@ -27,8 +27,11 @@ export function Search(props: { spotify: boolean }) {
   )
   createEffect(() => {
     const found = results.state === 'ready' ? results() : null
+    // Coming back to this page must not play the link again over the current queue.
+    if (!found || !('link' in found) || !found.tracks[0] || history.state === 'played') return
+    history.replaceState('played', '')
     // Untracked: the player reads its own state, and this must run once per link.
-    if (found && 'link' in found && found.tracks[0]) untrack(() => playTracks(found.tracks))
+    untrack(() => playTracks(found.tracks))
   })
 
   return (

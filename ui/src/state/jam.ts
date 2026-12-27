@@ -31,9 +31,19 @@ let socket: WebSocket | null = null
 let offset = 0
 let timers: ReturnType<typeof setInterval>[] = []
 let attempts = 0
+/** The room was entered at least once, so it can be reopened if the server restarts. */
+let entered = false
+/** The room has nothing playing yet: it gets what we are listening to. */
+let bring = false
+let last: { state: RemoteState & { at: number } } | null = null
+/** Tells the server that a new connection is the same person. */
+const key = typeof crypto === 'undefined' ? '' : crypto.randomUUID()
 
 export const isHost = () => jam.me !== 0 && jam.me === jam.host
-const base = () => (settings.jamServer || location.origin).replace(/\/+$/, '')
+/** The public server, when this one is only reachable from this computer. */
+let home = ''
+export const setJamHome = (server: string | null) => void (home = server ?? '')
+const base = () => (settings.jamServer || home || location.origin).replace(/\/+$/, '')
 export const inviteLink = () => `${base()}/jam/${jam.code}`
 
 const send = (message: unknown) => {
@@ -44,11 +54,22 @@ const publish = () => {
   if (status() === 'on') send({ t: 'state', state: snapshot() })
 }
 
+function catchUp() {
+  const state = last?.state
+  const track = readTrack(state?.track)
+  if (!state || !track) return
+  const elapsed = state.playing ? Math.max(0, (Date.now() + offset - state.at) / 1000) : 0
+  const queue = state.queue.map(readTrack).filter((entry) => entry !== null)
+  follow({ track, queue, playing: state.playing, position: state.position + elapsed })
+}
+
 function receive(message: Record<string, unknown>) {
   if (typeof message.now === 'number') offset = message.now - Date.now()
   switch (message.t) {
     case 'welcome': {
-      const returning = attempts > 0
+      const returning = entered
+      entered = true
+      bring = message.empty === true
       attempts = 0
       setJam('me', message.id as number)
       setStatus('on')
@@ -56,21 +77,15 @@ function receive(message: Record<string, unknown>) {
       break
     }
     case 'room': {
-      const wasAlone = !jam.members.length
       setJam({ host: message.host as number, open: message.open as boolean })
       setJam('members', reconcile(message.members as Member[]))
-      // Whoever opens the room brings what they are listening to.
-      if (wasAlone && jam.members.length === 1 && snapshot().track) publish()
+      if (bring && isHost() && snapshot().track) publish()
+      bring = false
       break
     }
     case 'state': {
-      if (message.by === jam.me) return
-      const state = message.state as RemoteState & { at: number }
-      const track = readTrack(state.track)
-      if (!track) return
-      const elapsed = state.playing ? Math.max(0, (Date.now() + offset - state.at) / 1000) : 0
-      const queue = state.queue.map(readTrack).filter((entry) => entry !== null)
-      follow({ track, queue, playing: state.playing, position: state.position + elapsed })
+      last = { state: message.state as RemoteState & { at: number } }
+      if (message.by !== jam.me) catchUp()
       break
     }
     case 'chat':
@@ -82,8 +97,12 @@ function receive(message: Record<string, unknown>) {
   }
 }
 
-export function joinJam(code: string) {
-  const wanted = code.trim().toUpperCase()
+/** Takes a code or an invite link. */
+export const readCode = (text: string) => /(?:^|\/jam\/)([A-Z0-9]{6})\/?$/i.exec(text.trim())?.[1]?.toUpperCase() ?? ''
+
+export function joinJam(text: string) {
+  const wanted = readCode(text)
+  if (!wanted) return toast(t('jamMissing'))
   if (status() !== 'off' && jam.code === wanted) return
   leaveJam()
   setJam('code', wanted)
@@ -93,17 +112,17 @@ export function joinJam(code: string) {
 function connect() {
   setStatus('connecting')
   const mine = (socket = new WebSocket(`${base().replace(/^http/, 'ws')}/api/jam/${encodeURIComponent(jam.code)}`))
-  mine.onopen = () => mine.send(JSON.stringify({ t: 'hello', name: settings.jamName }))
+  mine.onopen = () => mine.send(JSON.stringify({ t: 'hello', name: settings.jamName, key, back: entered }))
   mine.onmessage = (event) => mine === socket && receive(JSON.parse(String(event.data)))
   mine.onclose = () => {
     if (mine !== socket) return
-    if (++attempts > 5) {
+    if (++attempts > 10) {
       leaveJam()
       toast(t('jamLost'))
       return
     }
     setStatus('connecting')
-    setTimeout(() => mine === socket && connect(), attempts * 1000)
+    setTimeout(() => mine === socket && connect(), Math.min(attempts, 5) * 1000)
   }
 }
 
@@ -123,6 +142,8 @@ export function leaveJam() {
   const old = socket
   socket = null
   attempts = 0
+  entered = bring = false
+  last = null
   old?.close()
   setJam(reconcile(empty()))
   setStatus('off')
@@ -136,6 +157,7 @@ export function startJam() {
   room.allowed = () => !inside() || jam.open || isHost()
   room.leads = () => !inside() || isHost()
   room.changed = publish
+  room.catchUp = () => void (inside() && catchUp())
   requests.add = (track) => {
     if (!inside() || isHost()) return false
     send({ t: 'add', track })
