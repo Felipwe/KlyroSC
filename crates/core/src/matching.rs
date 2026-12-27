@@ -29,6 +29,11 @@ static NOISE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)\b(?:official (?:music )?(?:video|audio)|lyrics?|visualizer|free (?:download|dl)|prod\.? .*)$").unwrap()
 });
 
+/// `Song - Remastered 2011`, the way Spotify and Apple name editions of the same recording.
+static EDITION: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)\s[-–—]\s[^-–—]*\b(?:re-?master(?:ed)?|mono|stereo|(?:single|album|original) version|radio edit|original mix)\b.*$").unwrap()
+});
+
 pub fn normalize(value: &str) -> String {
     let folded: String = value.nfd().filter(|c| !is_combining_mark(*c)).collect::<String>().to_lowercase();
     let spaced: String = folded.chars().map(|c| if c.is_alphanumeric() { c } else { ' ' }).collect();
@@ -39,7 +44,8 @@ pub fn normalize(value: &str) -> String {
 pub fn clean_title(raw: &str) -> String {
     let title = BRACKETS.replace_all(raw, " ");
     let title = title.split('|').next().unwrap_or_default();
-    let title = FEAT.replace(title, " ");
+    let title = EDITION.replace(title, " ");
+    let title = FEAT.replace(&title, " ");
     let title = NOISE.replace(title.trim(), " ");
     let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
     let title = title.trim_matches(|c: char| c.is_whitespace() || "-–—_~".contains(c));
@@ -53,9 +59,10 @@ pub fn split_dash(title: &str) -> Option<(String, String)> {
     (!artist.is_empty() && !song.is_empty()).then(|| (artist.to_owned(), song.to_owned()))
 }
 
+static SPLIT: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)\s*(?:,|&|;|•|\bfeat\b|\bft\b|\bx\b|\be\b)\s*").unwrap());
+
 pub fn primary_artist(artist: &str) -> String {
-    static SPLIT: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"(?i)\s*(?:,|&|;|•|\bfeat\b|\bft\b|\bx\b|\be\b)\s*").unwrap());
     let first = SPLIT.split(artist).next().unwrap_or(artist).trim();
     let first = first.strip_suffix(" - Topic").unwrap_or(first);
     if first.is_empty() { artist.trim().to_owned() } else { first.to_owned() }
@@ -111,14 +118,30 @@ fn coverage(needle: &str, haystack: &str) -> f32 {
     if needle.is_empty() { 0.0 } else { needle.intersection(&haystack).count() as f32 / needle.len() as f32 }
 }
 
-/// (artist, title) readings of an entry: as given, and split from an upload title.
-fn readings(track: &Track) -> Vec<(String, String)> {
+/// (artist, title, swapped) readings of an entry: as given, and split from an upload title,
+/// which some people write as `Song - Artist`.
+fn readings(track: &Track) -> Vec<(String, String, bool)> {
     let title = clean_title(&track.title);
-    let mut out = vec![(track.artist.clone(), title.clone())];
-    if let Some((artist, song)) = split_dash(&title) {
-        out.push((artist, song));
+    let mut out = vec![(track.artist.clone(), title.clone(), false)];
+    if let Some((left, right)) = split_dash(&title) {
+        out.push((left.clone(), right.clone(), false));
+        out.push((right, left, true));
     }
     out
+}
+
+/// The best credited artist: uploads often name a guest and not the first one.
+fn artist_coverage(artists: &str, context: &str) -> f32 {
+    let first = coverage(&primary_artist(artists), context);
+    let any = SPLIT.split(artists).map(|artist| coverage(artist, context)).fold(0.0, f32::max);
+    first.max(any * 0.9)
+}
+
+/// `Song 2` is not `Song`.
+fn part_numbers(title: &str) -> Vec<String> {
+    let mut numbers: Vec<String> = tokens(title).into_iter().filter(|t| t.len() <= 2 && t.bytes().all(|b| b.is_ascii_digit())).collect();
+    numbers.sort();
+    numbers
 }
 
 /// Words a title carries without being another version.
@@ -152,18 +175,22 @@ pub fn score(wanted: &Track, candidate: &Track) -> f32 {
         }
     };
     let mut best = 0.0_f32;
-    for (wanted_artist, wanted_title) in readings(wanted) {
-        for (artist, title) in readings(candidate) {
+    for (wanted_artist, wanted_title, wanted_swapped) in readings(wanted) {
+        for (artist, title, swapped) in readings(candidate) {
+            // Swapping both would compare the artists as if they were the songs.
+            if (wanted_swapped && swapped) || part_numbers(&wanted_title) != part_numbers(&title) {
+                continue;
+            }
             let title_score = similarity(&wanted_title, &title);
             let context = format!("{artist} {} {}", candidate.artist, candidate.title);
-            let artist_score = coverage(&primary_artist(&wanted_artist), &context);
+            let artist_score = artist_coverage(&wanted_artist, &context);
             if title_score < 0.6 || artist_score < 0.5 {
                 continue;
             }
             best = best.max(title_score * 0.45 + artist_score * 0.3 + duration * 0.25);
         }
     }
-    if best > 0.0 { best - surplus(wanted, candidate) } else { 0.0 }
+    best
 }
 
 /// Candidates that are the same recording, best first.
@@ -173,6 +200,9 @@ pub fn rank(wanted: &Track, candidates: Vec<Track>) -> Vec<Track> {
         .map(|candidate| (score(wanted, &candidate), candidate))
         .filter(|(score, _)| *score >= THRESHOLD)
         .collect();
+    for (score, candidate) in &mut scored {
+        *score -= surplus(wanted, candidate);
+    }
     scored.sort_by(|a, b| b.0.total_cmp(&a.0));
     scored.into_iter().map(|(_, track)| track).collect()
 }
@@ -230,6 +260,23 @@ mod tests {
         assert!(!same(&wanted, &track("Fred", "Song", 240)));
         assert!(same(&wanted, &track("Fred", "Song - Kaytranada Remix", 240)) || same(&wanted, &track("Fred", "Song (Kaytranada Remix)", 241)));
         assert!(query_for(&wanted).contains("remix"));
+    }
+
+    #[test]
+    fn finds_uploads_named_backwards() {
+        let wanted = track("Mc Negão Original, MC Meno K, DJ Japa NK", "Comedinha Ficou Bravo 2", 178);
+        assert!(same(&wanted, &track("biel", "COMEDINHA FICOU BRAVO 2 - Negão Original, Meno K (Japa NK)", 192)));
+        assert!(!same(&wanted, &track("DJ Japa NK, Mc Negão Original", "Comedinha Ficou Bravo", 178)), "part one is another song");
+        let medley = track("THE BOX, MC Ryan SP, MC Meno K", "THE BOX MEDLEY FUNK 10 (feat. MC GP & Mc Negão Original)", 432);
+        let upload = track("THE BOX - Topic", "THE BOX MEDLEY FUNK 10 - MC Ryan SP, MC MenoK, MC LUUKY, MC GP", 403);
+        assert_eq!(rank(&medley, vec![upload]).len(), 1);
+        assert!(!same(&track("up", "Drake - One", 170), &track("other", "Drake - One Dance", 173)));
+    }
+
+    #[test]
+    fn editions_are_the_same_recording() {
+        let wanted = track("Queen", "Bohemian Rhapsody - Remastered 2011", 354);
+        assert!(same(&wanted, &track("Queen", "Bohemian Rhapsody", 355)));
     }
 
     #[test]

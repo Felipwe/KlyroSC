@@ -1,13 +1,13 @@
 import { For, Show, createEffect, createSignal, onMount } from 'solid-js'
 import { X } from 'lucide-solid'
 import { t } from '../lib/i18n'
-import { createJam, inviteLink, isHost, jam, joinJam, leaveJam, say, setJamOpen as setGuests, status } from '../state/jam'
+import { createJam, inviteLink, readCode, isHost, jam, joinJam, leaveJam, say, setJamOpen as setGuests, status } from '../state/jam'
 import { setJamOpen } from '../state/overlay'
 import { setSettings, settings } from '../state/settings'
 import { toast } from '../state/toast'
 import { Switcher } from './parts'
 
-export function JamPanel(props: { desktop: boolean }) {
+export function JamPanel() {
   const [code, setCode] = createSignal('')
   const [text, setText] = createSignal('')
   let panel!: HTMLElement
@@ -25,7 +25,14 @@ export function JamPanel(props: { desktop: boolean }) {
           <X />
         </button>
       </header>
-      <Show when={status() !== 'connecting'} fallback={<p class="dim">{t('connecting')}</p>}>
+      <Show when={status() !== 'connecting'} fallback={
+          <>
+            <p class="dim">{t('connecting')}</p>
+            <button class="link" onClick={leaveJam}>
+              {t('cancel')}
+            </button>
+          </>
+        }>
         <Show
           when={status() === 'on'}
           fallback={
@@ -38,13 +45,12 @@ export function JamPanel(props: { desktop: boolean }) {
               <button class="button" onClick={createJam}>
                 {t('startJam')}
               </button>
-              <form class="inline" onSubmit={(event) => (event.preventDefault(), code().length === 6 && joinJam(code()))}>
+              <form class="inline" onSubmit={(event) => (event.preventDefault(), code().trim() && joinJam(code()))}>
                 <input
                   aria-label={t('jamCode')}
                   placeholder={t('jamCode')}
-                  maxlength={6}
                   value={code()}
-                  onInput={(event) => setCode(event.currentTarget.value.toUpperCase())}
+                  onInput={(event) => setCode(readCode(event.currentTarget.value) || event.currentTarget.value)}
                 />
                 <button class="button quiet">{t('joinJam')}</button>
               </form>
@@ -67,11 +73,9 @@ export function JamPanel(props: { desktop: boolean }) {
               <Switcher on={jam.open} label={t('guestsControl')} onChange={setGuests} />
             </div>
           </Show>
-          <Show when={!props.desktop || settings.jamServer} fallback={<p class="dim">{t('jamServerMissing')}</p>}>
-            <button class="button" onClick={() => navigator.clipboard.writeText(inviteLink()).then(() => toast(t('copied')))}>
-              {t('invite')}
-            </button>
-          </Show>
+          <button class="button" onClick={() => navigator.clipboard.writeText(inviteLink()).then(() => toast(t('copied')))}>
+            {t('invite')}
+          </button>
           <div class="chat" ref={chat} role="log">
             <For each={jam.chat}>
               {(message) => (

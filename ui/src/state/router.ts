@@ -7,7 +7,14 @@ const scroller = () => document.querySelector('main')
 
 export const path = () => route().split('?')[0]!
 export const param = (name: string) => new URLSearchParams(route().split('?')[1]).get(name) ?? ''
-export const segments = () => path().split('/').filter(Boolean).map(decodeURIComponent)
+const decode = (part: string) => {
+  try {
+    return decodeURIComponent(part)
+  } catch {
+    return part // A broken link should open the "not found" page, not break the app.
+  }
+}
+export const segments = () => path().split('/').filter(Boolean).map(decode)
 
 export function go(to: string, replace = false) {
   if (to === route()) return

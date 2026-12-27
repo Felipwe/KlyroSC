@@ -8,6 +8,7 @@ import { importLibrary, library } from '../state/library'
 import { BANDS, THEMES, type Theme, readTheme, setSettings, settings } from '../state/settings'
 import { theme } from '../state/theme'
 import { toast } from '../state/toast'
+import { checkUpdate, checking } from '../state/update'
 
 const COUNTRIES = ['AR', 'AU', 'BR', 'CA', 'CL', 'CO', 'DE', 'ES', 'FR', 'GB', 'IT', 'JP', 'KR', 'MX', 'NL', 'PE', 'PT', 'US']
 
@@ -186,11 +187,14 @@ export function SettingsView(props: { config: ServerConfig | undefined }) {
           </select>
         </Setting>
         <Show when={props.config?.desktop}>
+          <Setting title={t('autoUpdate')} hint={t('autoUpdateHint')}>
+            <Switcher on={settings.autoUpdate} label={t('autoUpdate')} onChange={(on) => setSettings('autoUpdate', on)} />
+          </Setting>
           <Setting title={t('jamServer')} hint={t('jamServerHint')}>
             <input
               type="url"
               value={settings.jamServer}
-              placeholder="https://"
+              placeholder={props.config?.jamServer ?? 'https://'}
               aria-label={t('jamServer')}
               onChange={(event) => setSettings('jamServer', /^https:\/\/[^/]+/.exec(event.currentTarget.value.trim())?.[0] ?? '')}
             />
@@ -212,7 +216,14 @@ export function SettingsView(props: { config: ServerConfig | undefined }) {
           </button>
         </div>
       </section>
-      <p class="dim">XmrSC {props.config?.version}</p>
+      <div class="setting">
+        <p>XmrSC {props.config?.version}</p>
+        <Show when={props.config?.desktop}>
+          <button class="button quiet" disabled={checking()} onClick={() => checkUpdate(true)}>
+            {t(checking() ? 'checkingUpdate' : 'checkUpdate')}
+          </button>
+        </Show>
+      </div>
     </div>
   )
 }

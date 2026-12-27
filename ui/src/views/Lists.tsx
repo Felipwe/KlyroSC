@@ -1,4 +1,4 @@
-import { For, type JSX, Show, createResource, createSignal } from 'solid-js'
+import { For, type JSX, Show, createResource } from 'solid-js'
 import { Play, Shuffle } from 'lucide-solid'
 import { Cover } from '../components/Cover'
 import { CollectionCard, Empty, Link, Loaded, Shelf } from '../components/parts'
@@ -148,7 +148,6 @@ const TABS = ['liked', 'playlists', 'history'] as const
 
 export function LibraryView(props: { tab: string }) {
   const tab = () => TABS.find((name) => name === props.tab) ?? 'liked'
-  const [shown, setShown] = createSignal(100)
   return (
     <>
       <div class="tabs">
@@ -187,12 +186,7 @@ export function LibraryView(props: { tab: string }) {
               {t('clearHistory')}
             </button>
           </div>
-          <TrackList tracks={library.history.slice(0, shown()).map((entry) => entry.track)} />
-          <Show when={library.history.length > shown()}>
-            <button class="button quiet" onClick={() => setShown((n) => n + 100)}>
-              {t('more')}
-            </button>
-          </Show>
+          <TrackList tracks={library.history.map((entry) => entry.track)} />
         </Show>
       </Show>
     </>

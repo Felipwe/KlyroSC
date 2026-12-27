@@ -58,8 +58,11 @@ function audioOutput(events: OutputEvents): Output {
       if (stream.type === 'progressive') {
         audio.src = stream.url
       } else {
-        const { default: Hls } = await import('hls.js/light')
+        // The file is gone when the site was updated after this page opened.
+        const module = await import('hls.js/light').catch(() => null)
         if (mine !== generation) return
+        if (!module) return events.failed()
+        const Hls = module.default
         if (Hls.isSupported()) {
           const engine = new Hls({ maxBufferLength: 40 })
           hls = engine

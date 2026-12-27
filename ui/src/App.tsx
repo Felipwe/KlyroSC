@@ -10,7 +10,7 @@ import { api } from './lib/api'
 import { t } from './lib/i18n'
 import { current, next, player, position, previous, seek, setVolume, toggle, toggleMute } from './player/player'
 import { startPlugins } from './plugins/manager'
-import { joinJam, status } from './state/jam'
+import { joinJam, setJamHome, status } from './state/jam'
 import { library } from './state/library'
 import { jamOpen, menu, nowOpen, setJamOpen, setMenu, setNowOpen } from './state/overlay'
 import { go, links, param, path, segments } from './state/router'
@@ -89,12 +89,13 @@ function shortcuts(event: KeyboardEvent) {
 }
 
 export function App() {
-  const [config] = createResource(() => api.config().catch(() => ({ version: '', desktop: false, spotifySearch: false })))
+  const [config] = createResource(() => api.config().catch(() => ({ version: '', build: '', desktop: false, jamServer: null, spotifySearch: false })))
   let started = false
   createEffect(() => {
     const ready = config()
     if (!ready || started) return
     started = true
+    setJamHome(ready.jamServer)
     startPlugins(ready.desktop)
   })
   onMount(() => {
@@ -179,7 +180,7 @@ export function App() {
       </main>
 
       <Show when={jamOpen()}>
-        <JamPanel desktop={config()?.desktop ?? false} />
+        <JamPanel />
       </Show>
       <Dock />
       <Show when={nowOpen()}>

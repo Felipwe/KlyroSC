@@ -8,9 +8,9 @@ use std::sync::Arc;
 
 use axum::Router;
 use axum::extract::Request;
-use axum::http::{HeaderValue, header};
+use axum::http::{HeaderValue, StatusCode, header};
 use axum::middleware::{self, Next};
-use axum::response::Response;
+use axum::response::{IntoResponse, Response};
 use tokio::net::TcpListener;
 use tower_http::compression::CompressionLayer;
 use xmrsc_core::{Credentials, Engine, Keys};
@@ -24,6 +24,8 @@ pub struct Config {
     /// Behind a proxy that sets `X-Real-IP` (Railway): rate limits use it.
     pub trust_proxy: bool,
     pub desktop: bool,
+    /// Where rooms are opened when it is not here: the desktop app cannot be reached by others.
+    pub jam_server: Option<String>,
     pub extension: Option<Extension>,
 }
 
@@ -49,6 +51,7 @@ pub(crate) struct AppState {
     pub limiter: limit::Limiter,
     pub trust_proxy: bool,
     pub desktop: bool,
+    pub jam_server: Option<String>,
 }
 
 pub fn router(config: Config) -> xmrsc_core::Result<Router> {
@@ -58,10 +61,14 @@ pub fn router(config: Config) -> xmrsc_core::Result<Router> {
         limiter: limit::Limiter::new(60.0, 4.0),
         trust_proxy: config.trust_proxy,
         desktop: config.desktop,
+        jam_server: config.jam_server,
     });
     let mut app = api::routes(state);
     if let Some(extension) = config.extension {
         app = app.merge(extension);
+    }
+    if config.desktop {
+        app = app.layer(middleware::from_fn(only_loopback));
     }
     Ok(app.fallback(assets::serve).layer(middleware::from_fn(security_headers)).layer(CompressionLayer::new()))
 }
@@ -90,6 +97,15 @@ const POLICY: &str = "default-src 'self'; \
 /// Third-party plugins run in this document: scripts, but no network and no origin.
 const PLUGIN_POLICY: &str = "sandbox allow-scripts; default-src 'none'; \
     script-src 'unsafe-inline' 'unsafe-eval'; frame-ancestors 'self'";
+
+/// A web page could point its own domain at the desktop app: only loopback names are served.
+async fn only_loopback(request: Request, next: Next) -> Response {
+    let local = |host: &str| host.starts_with("127.0.0.1:") || host.starts_with("localhost:");
+    if !request.headers().get(header::HOST).and_then(|host| host.to_str().ok()).is_some_and(local) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    next.run(request).await
+}
 
 async fn security_headers(request: Request, next: Next) -> Response {
     let sandbox = request.uri().path() == "/plugin-host.html";

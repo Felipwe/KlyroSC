@@ -1,19 +1,4 @@
-import '@fontsource-variable/onest/index.css'
-import './styles.css'
-import { render } from 'solid-js/web'
-import { createEffect } from 'solid-js'
-import { App } from './App'
-import { startPlayer } from './player/player'
-import { startJam } from './state/jam'
-import { startLibrary } from './state/library'
-import { settings } from './state/settings'
-import { startTheme } from './state/theme'
+import { move } from './lib/moving'
 
-startTheme()
-await startLibrary()
-render(() => {
-  createEffect(() => (document.documentElement.lang = settings.language === 'pt' ? 'pt-BR' : 'en'))
-  return <App />
-}, document.getElementById('root')!)
-startJam()
-startPlayer()
+// Settings are read as soon as their module loads, so anything that moves them comes first.
+if (await move()) await import('./start')

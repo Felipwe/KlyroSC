@@ -260,7 +260,9 @@ input:not([type='range'], [type='color'], .search input), select {
 .jam header, .members li { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .jam header h2 { letter-spacing: 0.02em; }
 .members { display: grid; gap: 6px; }
-.chat { flex: 1; min-height: 60px; overflow-y: auto; display: grid; align-content: end; gap: 6px; font-size: 14px; overflow-wrap: anywhere; }
+.chat { flex: 1; min-height: 60px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; font-size: 14px; overflow-wrap: anywhere; }
+/* Sticks to the bottom without hiding the oldest messages, which `align-content: end` does. */
+.chat > :first-child { margin-top: auto; }
 
 /* settings */
 .settings { display: grid; gap: 44px; max-width: 720px; }

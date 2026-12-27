@@ -1,13 +1,37 @@
 name: Release
-# Builds the installers into a draft release, so nothing is public until you publish it.
+# Actions → Release → Run workflow: builds every installer into a draft and, once all of them
+# are there, publishes it as the latest version and creates the tag. The installed apps update
+# themselves from it. Before running: raise the version and write .github/release-notes.md.
 on:
   workflow_dispatch:
   push:
     tags: ['v*']
 permissions:
   contents: write
+concurrency: release
+env:
+  GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+  GH_REPO: ${{ github.repository }}
 jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: version
+        run: |
+          version=$(jq -r .version desktop/tauri.conf.json)
+          for file in Cargo.toml desktop/Cargo.toml; do
+            grep -q "^version = \"$version\"" "$file" || { echo "::error::$file has another version"; exit 1; }
+          done
+          grep -q "$version" .github/release-notes.md || { echo "::error::the release notes are from another version"; exit 1; }
+          if [ "$(gh release view "v$version" --json isDraft --jq .isDraft 2>/dev/null)" = false ]; then
+            echo "::error::v$version was already published: raise the version first"; exit 1
+          fi
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
   desktop:
+    needs: check
     strategy:
       fail-fast: false
       matrix:
@@ -39,3 +63,11 @@ jobs:
           includeUpdaterJson: false
           # A portable .exe next to the installer: the app is a single file.
           uploadPlainBinary: ${{ runner.os == 'Windows' }}
+  publish:
+    needs: [check, desktop]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: gh release edit "$TAG" --notes-file .github/release-notes.md --draft=false --latest
+        env:
+          TAG: ${{ needs.check.outputs.tag }}
